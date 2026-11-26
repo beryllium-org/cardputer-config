@@ -161,7 +161,7 @@ class cardputerVT:
         if count is None:
             count = len(self._in_buf)
         try:
-            res = bytes(self._in_buf[:count], "")
+            res = bytes(self._in_buf[:count], "utf-8")
             self._in_buf = self._in_buf[count:]
             del count
             return res
