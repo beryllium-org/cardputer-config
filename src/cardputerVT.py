@@ -173,6 +173,7 @@ class cardputerVT:
         _display.root_group = self._r
         self._conn = True
         _display.brightness = 1.0
+        _display.refresh()
 
     def disable(self) -> None:
         self._conn = False
@@ -185,6 +186,7 @@ class cardputerVT:
         if not self._conn:
             return 0
         res = self._terminal.write(data)
+        _display.refresh()
         return res
 
     def deinit(self) -> None:
