@@ -4,3 +4,4 @@ mpy-cross*
 files/installer.py
 files/strap.py
 files/uninstaller.py
+__pycache__/

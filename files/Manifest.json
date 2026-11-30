@@ -1,8 +1,14 @@
 {
     "JPKG_minimum_version": 2,
     "package_name": "cardputer-config",
-    "version": [1, 0, 2],
-    "dependencies": ["adctools"],
+    "version": [
+        1,
+        1,
+        0
+    ],
+    "dependencies": [
+        "adctools"
+    ],
     "conflicts": [],
     "install": "installer.py",
     "remove": "uninstaller.py",

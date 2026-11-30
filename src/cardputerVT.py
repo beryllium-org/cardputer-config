@@ -36,6 +36,8 @@ class cardputerVT:
         self._bat = None
         self._bat_vstate = -1
         self._in_buf = str()
+        self._gfx = False  # graphics mode (app owns the screen)
+        self._gui_group = _displayio.Group()  # graphics-mode root group
         self._r = _displayio.Group()
         font_width, font_height = _terminalio.FONT.get_bounding_box()
         self._lines = int(_display.height / font_height) - 1
@@ -76,6 +78,11 @@ class cardputerVT:
         return [self._chars, self._lines]
 
     @property
+    def scale(self) -> int:
+        """GUI draw scale for the graphics mode: quarter-pixel surfaces."""
+        return 2
+
+    @property
     def in_waiting(self) -> int:
         self._rr()
         return len(self._in_buf)
@@ -109,6 +116,10 @@ class cardputerVT:
 
     @property
     def connected(self) -> bool:
+        if self._gfx:
+            # graphics mode: the app owns the screen -- no dimming, no
+            # lock screen; just report the connection state
+            return self._conn
         if self._conn:
             return True
         if self.in_waiting and "\n" in self._in_buf:
@@ -169,6 +180,8 @@ class cardputerVT:
             return None
 
     def enable(self) -> None:
+        if self._gfx:
+            return  # graphics mode: the app owns the screen
         self._terminal.write(cl_str)
         _display.root_group = self._r
         self._conn = True
@@ -176,6 +189,9 @@ class cardputerVT:
         _display.refresh()
 
     def disable(self) -> None:
+        if self._gfx:
+            # never stay in graphics mode without an app driving it
+            self.mode(False)
         self._conn = False
         if not self._bat:
             self._terminal.write(lm_str.replace(b"     Battery: ???%", b""))
@@ -189,7 +205,41 @@ class cardputerVT:
         _display.refresh()
         return res
 
+    def mode(self, graphics: bool = False) -> None:
+        """Switch between text (False) and graphics (True) mode.
+
+        Graphics mode hands the screen to `gui_group` (empty unless an
+        app allocated its own group via the gui_group property) and pins
+        brightness to 0.99, disabling the lock screen and dimming. Text
+        input is unchanged.
+        """
+        if graphics and not self._gfx:
+            self._gfx = True
+            _display.brightness = 0.99
+            _display.root_group = self._gui_group
+            _display.refresh()
+        elif not graphics and self._gfx:
+            self._gfx = False
+            _display.root_group = self._r
+            _display.refresh()
+
+    @property
+    def gui_group(self):
+        return self._gui_group
+
+    @gui_group.setter
+    def gui_group(self, group) -> None:
+        if group is None:
+            group = _displayio.Group()
+        self._gui_group = group
+        if self._gfx:
+            _display.root_group = group
+            _display.refresh()
+
     def deinit(self) -> None:
+        if self._gfx:
+            self._gfx = False
+            _display.root_group = self._r
         _display.brightness = 1.0
         self._terminal.write(
             cl_str + b" " * 9 + b"Console deinitialized\n\r" + b"-" * 39
