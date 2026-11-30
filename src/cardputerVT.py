@@ -3,6 +3,7 @@ from sys import stdin as _stdin
 from sys import stdout as _stdout
 from supervisor import runtime as _runtime
 import displayio as _displayio
+import os as _os
 import terminalio as _terminalio
 
 _palette = _displayio.Palette(2)
@@ -38,6 +39,13 @@ class cardputerVT:
         self._in_buf = str()
         self._gfx = False  # graphics mode (app owns the screen)
         self._gui_group = _displayio.Group()  # graphics-mode root group
+        try:
+            # bwm lives on the board FS, not in this package; a missing
+            # file means the graphical environment is not installed
+            _os.stat("/Beryllium/bin/bwm.lja")
+            self._bwm = True
+        except OSError:
+            self._bwm = False
         self._r = _displayio.Group()
         font_width, font_height = _terminalio.FONT.get_bounding_box()
         self._lines = int(_display.height / font_height) - 1
@@ -55,7 +63,34 @@ class cardputerVT:
         self._terminal = _terminalio.Terminal(tg, _terminalio.FONT)
         self._r.append(tg)
         _display.root_group = self._r
-        self._terminal.write(lm_str.replace(b"     Battery: ???%", b""))
+        self._terminal.write(self._lock())
+
+    def _lock(self, bat=None) -> bytes:
+        """The full lock screen, always starting from a cleared terminal.
+
+        Redrawing from the current cursor position appends a second copy
+        below the first and pushes the battery line off-screen, so every
+        lock-screen write must go through this (lm_str carries cl_str).
+        """
+        if bat is None:
+            bat = self.battery
+        scr = lm_str.rstrip(b"\n\r")
+        if bat < 0:
+            scr = scr.replace(b"     Battery: ???%", b"")
+        else:
+            bats = str(bat)
+            if len(bats) < 3:  # no str.rjust in CircuitPython
+                bats = " " * (3 - len(bats)) + bats
+            scr = scr.replace(b"???", bytes(bats, "utf-8"))
+        if self._bwm:
+            hint = b" Run `bwm` for graphics"
+            # keep the last column untouched: writing it pushes the
+            # Terminal cursor past the end and auto-scrolls the screen
+            pad = self._chars - 1 - len(hint)
+            if pad > 0:
+                hint = b" " * pad + hint
+            scr += b"\n\r" + hint
+        return scr
 
     @property
     def enabled(self):
@@ -134,15 +169,8 @@ class cardputerVT:
             if self._fpolls < 15:
                 curr = self.battery
                 if curr != -1 and curr != self._bat_vstate:
+                    self._terminal.write(self._lock(curr))
                     self._bat_vstate = curr
-                    if curr < 10:
-                        curr = 2 * " " + str(curr)
-                    elif curr < 100:
-                        curr = " " + str(curr)
-                    else:
-                        curr = str(curr)
-                    curr = bytes(curr, "UTF-8")
-                    self._terminal.write(lm_str.replace(b"???", curr))
                 self._fpolls += 1
             elif _display.brightness:
                 try:
@@ -193,10 +221,8 @@ class cardputerVT:
             # never stay in graphics mode without an app driving it
             self.mode(False)
         self._conn = False
-        if not self._bat:
-            self._terminal.write(lm_str.replace(b"     Battery: ???%", b""))
-        else:
-            self.connected
+        self._terminal.write(self._lock())
+        self.connected
 
     def write(self, data=bytes) -> int:
         if not self._conn:
